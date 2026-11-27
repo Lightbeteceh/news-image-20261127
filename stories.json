@@ -1,0 +1,314 @@
+{
+  "also": [
+    {
+      "headline": "Bank of Korea hikes rate to 3.25%",
+      "region": "Asia-Pacific",
+      "tag": "CONFIRMED"
+    },
+    {
+      "headline": "Nvidia put on S&P downgrade watch",
+      "region": "Americas",
+      "tag": "CONFIRMED"
+    },
+    {
+      "headline": "Asia's big economies agree payments pact",
+      "region": "Asia-Pacific",
+      "tag": "CONFIRMED"
+    },
+    {
+      "headline": "Hasina plans Dec 16 return; Dhaka vows arrest",
+      "region": "Asia-Pacific",
+      "tag": "CONFIRMED"
+    },
+    {
+      "headline": "Bangkok refinery blast injures nine",
+      "region": "Asia-Pacific",
+      "tag": "CONFIRMED"
+    },
+    {
+      "headline": "Myanmar defies UN court's genocide orders",
+      "region": "Asia-Pacific",
+      "tag": "CONFIRMED"
+    },
+    {
+      "headline": "Congo Ebola passes 12,000 cases",
+      "region": "Africa",
+      "tag": "CONFIRMED"
+    },
+    {
+      "headline": "Guinea-Bissau delays election to 2028",
+      "region": "Africa",
+      "tag": "CONFIRMED"
+    },
+    {
+      "headline": "Kim orders wider use of tactical nukes",
+      "region": "Asia-Pacific",
+      "tag": "REPORTED"
+    },
+    {
+      "headline": "Russia hits two grain ships off Odesa",
+      "region": "Europe",
+      "tag": "CONFIRMED"
+    },
+    {
+      "headline": "Ukraine claims laser downed a jet drone",
+      "region": "Europe",
+      "tag": "REPORTED"
+    },
+    {
+      "headline": "Iran–US deal still out of reach",
+      "region": "Middle East",
+      "tag": "REPORTED"
+    },
+    {
+      "headline": "Hormuz mine claims lift oil prices",
+      "region": "Middle East",
+      "tag": "REPORTED"
+    },
+    {
+      "headline": "Britain writes to 100,000 reservists",
+      "region": "Europe",
+      "tag": "CONFIRMED"
+    },
+    {
+      "headline": "ECB picks de Cos to succeed Lagarde",
+      "region": "Europe",
+      "tag": "CONFIRMED"
+    },
+    {
+      "headline": "Europe stocks rally as tariff fears ease",
+      "region": "Europe",
+      "tag": "CONFIRMED"
+    },
+    {
+      "headline": "Syria seizes Iranian weapons for Lebanon",
+      "region": "Middle East",
+      "tag": "OFFICIAL"
+    },
+    {
+      "headline": "Israel hits Hezbollah rocket sites",
+      "region": "Middle East",
+      "tag": "OFFICIAL"
+    },
+    {
+      "headline": "US approves $621.9M F-16 upkeep for Kyiv",
+      "region": "Europe",
+      "tag": "OFFICIAL"
+    },
+    {
+      "headline": "Macy's 100th parade postponed, a first",
+      "region": "Americas",
+      "tag": "CONFIRMED"
+    },
+    {
+      "headline": "Bears stun Lions 39–35; Eagles edge Cowboys",
+      "region": "Americas",
+      "tag": "CONFIRMED"
+    },
+    {
+      "headline": "Chess title level after Game 3 draw",
+      "region": "Global",
+      "tag": "CONFIRMED"
+    },
+    {
+      "headline": "Venezuela seeks US, Qatar bridge loans",
+      "region": "Americas",
+      "tag": "REPORTED"
+    },
+    {
+      "headline": "Puerto Rico court voids Luma grid deal",
+      "region": "Americas",
+      "tag": "CONFIRMED"
+    },
+    {
+      "headline": "US measles deaths reach nine",
+      "region": "Americas",
+      "tag": "CONFIRMED"
+    }
+  ],
+  "cutoff": "News to 02:00 UTC, 27 Nov 2026",
+  "date": "Friday 27 November 2026",
+  "edition": "PREP EDITION",
+  "leads": [
+    {
+      "art": "hemicycle",
+      "body": "The final count erased the coalition's majority. National lost two seats and the 7-seat Opportunity Party now holds the balance of power.",
+      "headline": "PARLIAMENT DEADLOCKED 65–65",
+      "id": "L1",
+      "kicker": "NEW ZEALAND",
+      "region": "Asia-Pacific",
+      "source": "Farmers Weekly",
+      "tag": "CONFIRMED"
+    },
+    {
+      "art": "stars",
+      "body": "Twelve hours of talks ended with no deal on the €1.58 trillion budget or a €45bn loan for Kyiv. Leaders try again on 17–18 December.",
+      "headline": "EU SUMMIT FAILS ON BUDGET AND UKRAINE LOAN",
+      "id": "L2",
+      "kicker": "BRUSSELS",
+      "region": "Europe",
+      "source": "AP / Reuters",
+      "tag": "CONFIRMED"
+    },
+    {
+      "art": "storm",
+      "body": "A nor'easter lashed the East Coast, flooding coasts and snarling holiday travel. The 100th Macy's parade was put off to Saturday, a first.",
+      "headline": "THANKSGIVING STORM CUTS POWER TO 1M+",
+      "id": "L3",
+      "kicker": "UNITED STATES",
+      "region": "Americas",
+      "source": "USA Today",
+      "tag": "CONFIRMED"
+    }
+  ],
+  "numbers": [
+    {
+      "delta": "+2.1%",
+      "label": "BRENT",
+      "value": "$96.57"
+    },
+    {
+      "delta": "spot",
+      "label": "GOLD",
+      "value": "$3,572"
+    },
+    {
+      "delta": "-0.3%",
+      "label": "S&P 500",
+      "value": "7,183"
+    },
+    {
+      "delta": "+1.8%",
+      "label": "STOXX 600",
+      "value": "637.0"
+    },
+    {
+      "delta": "+0.9%",
+      "label": "NIKKEI",
+      "value": "57,499"
+    },
+    {
+      "delta": "-0.1%",
+      "label": "BITCOIN",
+      "value": "$60,758"
+    }
+  ],
+  "numbers_note": "26 Nov closes; US shut Thu for Thanksgiving",
+  "small": [
+    {
+      "body": "Washington proposed new duties on 14 economies, up to 25% on Indian goods. Hearing: 25 January.",
+      "headline": "US TARIFFS HIT 14 PARTNERS",
+      "id": "S1",
+      "region": "Global",
+      "source": "Reuters",
+      "tag": "CONFIRMED"
+    },
+    {
+      "body": "A Brooklyn jury found Huawei guilty of fraud, sanctions breaches and trade-secret theft. It was cleared of racketeering.",
+      "headline": "HUAWEI CONVICTED ON 10 OF 12 COUNTS",
+      "id": "S2",
+      "region": "Global",
+      "source": "CNN",
+      "tag": "CONFIRMED"
+    },
+    {
+      "body": "Strikes hit Gaza for a third straight night despite the ceasefire. Among the dead was a Hamas-appointed deputy minister and his wife.",
+      "headline": "ISRAEL KILLS 10 IN GAZA",
+      "id": "S3",
+      "region": "Middle East",
+      "source": "Reuters",
+      "tag": "CONFIRMED"
+    },
+    {
+      "body": "Two Rheinmetall technicians died in a drone strike on an air-defence site. Italy and Kuwait blamed Iran. Tehran denied any role.",
+      "headline": "DRONE KILLS TWO ITALIANS IN KUWAIT",
+      "id": "S4",
+      "region": "Middle East",
+      "source": "Reuters",
+      "tag": "CONFIRMED"
+    },
+    {
+      "body": "A projectile hit Aramco's Jazan plant, killing a Nepalese worker. Some operations halted at the 400,000-barrel-a-day refinery.",
+      "headline": "HOUTHI STRIKE HITS SAUDI REFINERY",
+      "id": "S5",
+      "region": "Middle East",
+      "source": "CNN",
+      "tag": "CONFIRMED"
+    },
+    {
+      "body": "Missiles and 113 drones struck overnight. A couple were killed in Kharkiv and seven hurt in Kyiv. Air defences downed 87 drones.",
+      "headline": "RUSSIA'S BARRAGE HITS KYIV, KHARKIV",
+      "id": "S6",
+      "region": "Europe",
+      "source": "NY Post",
+      "tag": "CONFIRMED"
+    },
+    {
+      "body": "Parliament passed a law forcing LNG exporters to set aside a fifth of output for home use.",
+      "headline": "AUSTRALIA RESERVES 20% OF ITS GAS",
+      "id": "S7",
+      "region": "Asia-Pacific",
+      "source": "Reuters",
+      "tag": "CONFIRMED"
+    },
+    {
+      "body": "Every US child will get two SpaceX shares, worth about $18bn in all. The first shares go to Trump Accounts next month.",
+      "headline": "MUSK: TWO SPACEX SHARES PER CHILD",
+      "id": "S8",
+      "region": "Americas",
+      "source": "Reuters",
+      "tag": "CONFIRMED"
+    },
+    {
+      "body": "The ex-president faces charges over 85 murders in his drug war. Families of victims travel to The Hague for the trial.",
+      "headline": "DUTERTE'S ICC TRIAL OPENS MONDAY",
+      "id": "S9",
+      "region": "Asia-Pacific",
+      "source": "Reuters",
+      "tag": "CONFIRMED"
+    },
+    {
+      "body": "Rain flooded an illegal gold mine shaft in West Java. Rescuers paused the search as heavy rain fell again on Thursday.",
+      "headline": "BOGOR MINE FLOOD: 13 DEAD, 13 TRAPPED",
+      "id": "S10",
+      "region": "Asia-Pacific",
+      "source": "Reuters",
+      "tag": "CONFIRMED"
+    }
+  ],
+  "story_count": 38,
+  "utc": [
+    {
+      "text": "Bangkok refinery blast injures nine",
+      "time": "THU 07:45"
+    },
+    {
+      "text": "Bank of Korea lifts rate to 3.25%",
+      "time": "THU PM"
+    },
+    {
+      "text": "EU summit fails on budget, Ukraine loan",
+      "time": "THU EVE"
+    },
+    {
+      "text": "Israel hits Hezbollah rocket sites",
+      "time": "THU 20:00"
+    },
+    {
+      "text": "Storm outages pass one million",
+      "time": "FRI 00:30"
+    },
+    {
+      "text": "NZ final count: 65–65 deadlock",
+      "time": "FRI 01:00"
+    },
+    {
+      "text": "Australia passes 20% gas reservation",
+      "time": "FRI AM"
+    },
+    {
+      "text": "Duterte trial countdown to Monday",
+      "time": "FRI AM"
+    }
+  ]
+}
