@@ -11,17 +11,19 @@ bounty ($100, 50 paid places).
 
 ## The image
 
-`entry.png` is a 1024×1024 newspaper front page: a giant serif masthead,
-a date-check strip, the day in UTC (8 timed events), the day in numbers
-(6 figures), 3 large lead cards with drawn illustrations, 10 small cards,
-and 25 more stories under "Also on". Every story carries a verification
-tag (CONFIRMED / OFFICIAL / REPORTED) and its named source. No story is
-left as FORECAST.
+`entry.png` is a 1024×1024 newspaper front page: a serif masthead, a
+numbers strip (Brent, WTI, S&P 500, Nasdaq, NZ 65–65, gold), the day in
+UTC (8 timed events), 3 large lead cards with drawn illustrations, 10
+small cards, and 25 more stories under "Also on". Every story carries a
+verification tag (CONFIRMED / OFFICIAL / REPORTED) and its named source.
+No story is left as FORECAST.
 
-38 stories from 6 regions (Asia-Pacific 10, Americas 8, Europe 8,
-Middle East 7, Global 3, Africa 2). Lead story: New Zealand's election
-ends in a 65–65 deadlock. Prep cut-off 02:00 UTC, 27 November 2026 —
-the final entry re-checks every figure against the full day.
+38 stories, full-day edition: 33 CONFIRMED, 2 OFFICIAL, 3 REPORTED.
+Lead story: New Zealand's election ends in a 65–65 deadlock. Cut-off
+23:59 UTC, Friday 27 November 2026 — every figure re-checked against
+the full day's closes and late developments (oil settles, Wall Street's
+half-day close, the Bills' 13–10 win over the Chiefs, the new Hormuz
+mine claim, the Thanksgiving storm toll).
 
 ## Run it
 

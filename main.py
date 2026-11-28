@@ -1,61 +1,62 @@
 #!/usr/bin/env python3
-"""Render the 27 November 2026 world-news front page (1024x1024, deterministic).
+"""Render the 27 November 2026 front page: one 1024x1024 PNG, deterministic.
 
-Reads stories.json next to this file and draws a cream newspaper front page
-with Pillow: masthead, date-check strip, UTC timeline, numbers strip, three
-illustrated lead cards, ten small cards, an ALSO ON list and a footer.
-
+Reads stories.json next to this file, draws a cream newspaper front page
+with PIL: masthead, numbers strip, the-day-in-UTC strip, 3 lead cards with
+drawn illustrations, 10 small cards, 25 ALSO ON items, DATE CHECK footer.
 No network, no clock, no randomness: two runs write byte-identical PNGs.
-Usage: python3 main.py [output.png]
-  (or set MAKEFUN_OUTPUT_DIR to write entry.png there, as the grader does)
+Layout rules enforced in code: every illustration shape stays >=2px inside
+its box, every body is measured with PIL and must fit its line budget ending
+in a complete sentence (no "..."), every text block keeps >=4px from the
+line below it. Any violation raises instead of rendering.
 """
-
 import json
-import math
-import os
-import re
 import sys
+from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-W = 1024
-H = 1024
-CREAM = (246, 239, 221)
-PAPER = (250, 244, 230)
-INK = (26, 23, 18)
-MUTED = (107, 98, 82)
-RED = (164, 31, 31)
-NAVY = (31, 58, 95)
-GOLD = (201, 162, 39)
-GREEN = (30, 107, 52)
-BLUE = (29, 78, 137)
-STEEL = (58, 98, 140)
-BRICK = (178, 74, 52)
-HAIR = (190, 178, 152)
+HERE = Path(__file__).resolve().parent
+W = H = 1024
+MARGIN = 20
+CW = W - 2 * MARGIN  # 984 content width
 
-FONTS = os.path.join(HERE, "fonts")
+BG = (247, 241, 222)       # cream paper
+CARD = (255, 253, 246)     # card paper
+INK = (25, 23, 19)
+MUTED = (107, 98, 82)
+RULE = (184, 172, 148)
+ACCENT = (158, 27, 27)     # masthead red
+TAGC = {"CONFIRMED": (30, 107, 52), "OFFICIAL": (29, 78, 137),
+        "REPORTED": (138, 90, 0)}
+
+ILLU_BG = {
+    "ballot": (214, 228, 240), "tanker": (198, 222, 232),
+    "storm": (203, 211, 224), "chart": (220, 235, 214),
+    "candles": (232, 226, 208), "stars": (210, 216, 238),
+    "drones": (224, 224, 224), "skyline": (238, 220, 196),
+    "field": (206, 230, 196), "radar": (216, 228, 224),
+    "refinery": (238, 214, 196), "cloud": (214, 222, 236),
+    "pact": (228, 220, 232),
+}
 
 
 def font(name, size):
-    path = os.path.join(FONTS, name)
-    try:
-        return ImageFont.truetype(path, size)
-    except OSError:
-        return ImageFont.load_default()
+    return ImageFont.truetype(str(HERE / "fonts" / name), size)
 
 
-SERIF_B = "DejaVuSerif-Bold.ttf"
-SERIF = "DejaVuSerif.ttf"
-SANS_B = "DejaVuSans-Bold.ttf"
-SANS = "DejaVuSans.ttf"
+F_SERIF_B = lambda s: font("DejaVuSerif-Bold.ttf", s)     # noqa: E731
+F_SERIF = lambda s: font("DejaVuSerif.ttf", s)            # noqa: E731
+F_SANS_B = lambda s: font("DejaVuSans-Bold.ttf", s)       # noqa: E731
+F_SANS = lambda s: font("DejaVuSans.ttf", s)              # noqa: E731
 
 
-def wrap(draw, text, fnt, width):
+def wrap(text, fnt, width):
+    """Greedy word wrap measured with PIL; returns list of lines."""
     lines, cur = [], ""
-    for word in text.split():
-        trial = (cur + " " + word).strip()
-        if draw.textlength(trial, font=fnt) <= width:
+    for word in text.split(" "):
+        trial = word if not cur else cur + " " + word
+        if fnt.getlength(trial) <= width:
             cur = trial
         else:
             if cur:
@@ -66,334 +67,410 @@ def wrap(draw, text, fnt, width):
     return lines
 
 
-def split_sentences(text):
-    parts = re.split(r"(?<=\.)\s+", text.strip())
-    return [p for p in parts if p]
+def fit_text(text, fnt, width, max_lines, what, sentence=True):
+    """Wrap and assert the line budget; forbid truncation markers."""
+    assert "..." not in text, f"{what}: body contains '...'"
+    lines = wrap(text, fnt, width)
+    assert len(lines) <= max_lines, (
+        f"{what}: {len(lines)} lines > {max_lines}: {lines}")
+    if sentence:
+        assert lines[-1].rstrip().endswith((".", "!", "?", "”", '"', "’")), (
+            f"{what}: last line does not end a sentence: {lines[-1]!r}")
+    return lines
 
 
-def fit_body(draw, text, fnt, width, max_lines):
-    """Keep whole sentences only; never cut mid-word or mid-sentence."""
-    sents = split_sentences(text)
-    chosen = []
-    for sent in sents:
-        cand = chosen + [sent]
-        if len(wrap(draw, " ".join(cand), fnt, width)) <= max_lines:
-            chosen = cand
-        else:
-            break
-    if not chosen:
-        words = sents[0].split()
-        cur = ""
-        for word in words:
-            trial = (cur + " " + word).strip()
-            if len(wrap(draw, trial + ".", fnt, width)) <= max_lines:
-                cur = trial
-            else:
-                break
-        chosen = [(cur + ".").strip()]
-    return wrap(draw, " ".join(chosen), fnt, width)
+class Box:
+    """A drawing surface that refuses any shape outside its box minus 2px."""
+
+    def __init__(self, draw, x0, y0, x1, y1):
+        self.d = draw
+        self.x0, self.y0, self.x1, self.y1 = x0, y0, x1, y1
+        self.ix0, self.iy0, self.ix1, self.iy1 = x0 + 2, y0 + 2, x1 - 2, y1 - 2
+
+    def _ok(self, a, b, c, e):
+        assert a >= self.ix0 and b >= self.iy0, "shape escapes box (top/left)"
+        assert c <= self.ix1 and e <= self.iy1, "shape escapes box (bot/right)"
+
+    def rect(self, a, b, c, e, **kw):
+        self._ok(a, b, c, e)
+        self.d.rectangle([a, b, c, e], **kw)
+
+    def ell(self, a, b, c, e, **kw):
+        self._ok(a, b, c, e)
+        self.d.ellipse([a, b, c, e], **kw)
+
+    def poly(self, pts, **kw):
+        for (a, b) in pts:
+            assert self.ix0 <= a <= self.ix1 and self.iy0 <= b <= self.iy1, \
+                "polygon point escapes box"
+        self.d.polygon(pts, **kw)
+
+    def line(self, pts, **kw):
+        for (a, b) in pts:
+            assert self.ix0 <= a <= self.ix1 and self.iy0 <= b <= self.iy1, \
+                "line point escapes box"
+        self.d.line(pts, **kw)
+
+    def text(self, x, y, s, fnt, fill=INK):
+        tw = fnt.getlength(s)
+        th = fnt.getbbox(s)[3] - fnt.getbbox(s)[1]
+        assert x >= self.ix0 and y >= self.iy0, "text escapes box (top/left)"
+        assert x + tw <= self.ix1 and y + th <= self.iy1, "text escapes box"
+        self.d.text((x, y), s, font=fnt, fill=fill)
+
+    def centre_text(self, y, s, fnt, fill=INK):
+        tw = fnt.getlength(s)
+        cx = (self.x0 + self.x1) / 2
+        self.text(cx - tw / 2, y, s, fnt, fill=fill)
 
 
-def fit_headline(draw, text, fnt_sizes, width, max_lines=2):
-    for size in fnt_sizes:
-        fnt = font(SERIF_B, size)
-        lines = wrap(draw, text, fnt, width)
-        if len(lines) <= max_lines:
-            return fnt, lines
-    fnt = font(SERIF_B, fnt_sizes[-1])
-    return fnt, wrap(draw, text, fnt, width)[:max_lines]
+def illu_ballot(b):
+    w, h = b.x1 - b.x0, b.y1 - b.y0
+    b.rect(b.x0 + 14, b.y0 + h - 46, b.x0 + w - 14, b.y0 + h - 12, fill=(90, 90, 96))
+    for i in range(5):
+        cx = b.x0 + 30 + i * 52
+        b.rect(cx, b.y0 + h - 96, cx + 14, b.y0 + h - 48, fill=(120, 120, 128))
+    b.poly([(b.x0 + 14, b.y0 + h - 96), (b.x0 + w / 2, b.y0 + 14),
+            (b.x0 + w - 14, b.y0 + h - 96)], fill=(140, 40, 40))
+    b.centre_text(b.y0 + h - 40, "65 – 65", F_SERIF_B(26), fill=(255, 253, 246))
 
 
-def tag_color(tag):
-    return {"CONFIRMED": GREEN, "OFFICIAL": BLUE, "REPORTED": RED}.get(tag, INK)
+def illu_tanker(b):
+    w, h = b.x1 - b.x0, b.y1 - b.y0
+    sea = b.y0 + int(h * 0.55)
+    b.rect(b.x0 + 8, sea, b.x1 - 8, b.y1 - 8, fill=(46, 110, 150))
+    b.rect(b.x0 + 40, sea - 26, b.x0 + w - 60, sea - 4, fill=(40, 40, 44))
+    b.rect(b.x0 + w - 96, sea - 52, b.x0 + w - 66, sea - 26, fill=(40, 40, 44))
+    b.poly([(b.x0 + 52, sea - 40), (b.x0 + 66, sea - 58), (b.x0 + 80, sea - 40)],
+           fill=(230, 120, 30))
+    b.ell(b.x0 + 150, b.y0 + 12, b.x0 + 178, b.y0 + 40, fill=(30, 30, 34))
+    for ang in range(0, 360, 45):
+        import math
+        r1, r2 = 12, 20
+        cx, cy = b.x0 + 164, b.y0 + 26
+        x1 = cx + r1 * math.cos(math.radians(ang))
+        y1 = cy + r1 * math.sin(math.radians(ang))
+        x2 = cx + r2 * math.cos(math.radians(ang))
+        y2 = cy + r2 * math.sin(math.radians(ang))
+        b.line([(x1, y1), (x2, y2)], fill=(30, 30, 34), width=3)
 
 
-def draw_center(draw, cx, y, text, fnt, fill=INK):
-    w = draw.textlength(text, font=fnt)
-    draw.text((cx - w / 2, y), text, font=fnt, fill=fill)
-    return w
+def illu_storm(b):
+    w, h = b.x1 - b.x0, b.y1 - b.y0
+    b.ell(b.x0 + 30, b.y0 + 10, b.x0 + 110, b.y0 + 54, fill=(70, 78, 92))
+    b.ell(b.x0 + 80, b.y0 + 6, b.x0 + 170, b.y0 + 56, fill=(88, 96, 110))
+    b.ell(b.x0 + 140, b.y0 + 14, b.x0 + 210, b.y0 + 56, fill=(70, 78, 92))
+    for i, x in enumerate(range(b.x0 + 40, b.x1 - 30, 26)):
+        b.line([(x, b.y0 + 66), (x - 8, b.y0 + 88)], fill=(70, 110, 160), width=3)
+    b.poly([(b.x0 + w - 60, b.y0 + 66), (b.x0 + w - 34, b.y0 + 66),
+            (b.x0 + w - 56, b.y0 + 96), (b.x0 + w - 40, b.y0 + 96),
+            (b.x0 + w - 66, b.y0 + h - 12), (b.x0 + w - 46, b.y0 + h - 12)],
+           fill=(220, 170, 30))
+    b.rect(b.x0 + 24, b.y0 + h - 34, b.x0 + 84, b.y0 + h - 12, fill=(120, 60, 50))
+    b.poly([(b.x0 + 18, b.y0 + h - 34), (b.x0 + 54, b.y0 + h - 52),
+            (b.x0 + 90, b.y0 + h - 34)], fill=(140, 40, 40))
 
 
-def draw_star(draw, cx, cy, r, fill):
-    pts = []
-    for i in range(10):
-        ang = -math.pi / 2 + i * math.pi / 5
-        rad = r if i % 2 == 0 else r * 0.45
-        pts.append((cx + rad * math.cos(ang), cy + rad * math.sin(ang)))
-    draw.polygon(pts, fill=fill)
+def illu_chart(b):
+    w, h = b.x1 - b.x0, b.y1 - b.y0
+    b.line([(b.x0 + 16, b.y0 + h - 16), (b.x1 - 12, b.y0 + h - 16)],
+           fill=(90, 90, 90), width=2)
+    b.line([(b.x0 + 16, b.y0 + 12), (b.x0 + 16, b.y0 + h - 16)],
+           fill=(90, 90, 90), width=2)
+    fx = lambda f: b.x0 + int(w * f)
+    fy = lambda f: b.y0 + int(h * f)
+    pts = [(fx(0.14), fy(0.62)), (fx(0.38), fy(0.42)),
+           (fx(0.58), fy(0.52)), (fx(0.78), fy(0.24)),
+           (fx(0.92), fy(0.18))]
+    b.line(pts, fill=(30, 107, 52), width=4)
+    b.poly([(fx(0.92), fy(0.18)), (fx(0.84), fy(0.26)),
+            (fx(0.92), fy(0.34))], fill=(30, 107, 52))
+    b.centre_text(b.y0 + h - 30, "+3.7%", F_SANS_B(13), fill=(30, 107, 52))
 
 
-def art_hemicycle(draw, box):
-    """Two blocks of 65 dots: the 65-65 parliament deadlock."""
-    x0, y0, x1, y1 = box
-    pad = 8
-    dot, gap = 6, 3
-    cols, rows = 13, 5
-    bw = cols * (dot + gap) - gap
-    bh = rows * (dot + gap) - gap
-    total = bw * 2 + 34
-    sx = x0 + (x1 - x0 - total) / 2
-    sy = y0 + pad
-    for block, color in ((0, STEEL), (1, BRICK)):
-        bx = sx + block * (bw + 34)
-        for r in range(rows):
-            for c in range(cols):
-                draw.rectangle(
-                    [bx + c * (dot + gap), sy + r * (dot + gap),
-                     bx + c * (dot + gap) + dot, sy + r * (dot + gap) + dot],
-                    fill=color)
-    draw.line([sx + bw + 17, sy - 2, sx + bw + 17, sy + bh + 2], fill=GOLD, width=3)
-    lab = font(SANS_B, 12)
-    draw_center(draw, sx + bw / 2, sy + bh + 4, "65", lab, STEEL)
-    draw_center(draw, sx + bw + 34 + bw / 2, sy + bh + 4, "65", lab, BRICK)
-    draw_center(draw, x0 + (x1 - x0) / 2, y1 - 15,
-                "NO MAJORITY — OPPORTUNITY HOLDS BALANCE",
-                font(SANS_B, 9), MUTED)
+def illu_candles(b):
+    w, h = b.x1 - b.x0, b.y1 - b.y0
+    bars = [(20, 34, 16, (30, 107, 52)), (52, 22, 22, (158, 27, 27)),
+            (84, 34, 12, (30, 107, 52)), (116, 14, 26, (30, 107, 52))]
+    for dx, top, bh, col in bars:
+        x = b.x0 + dx
+        b.line([(x + 7, b.y0 + top - 6), (x + 7, b.y0 + top + bh + 6)],
+               fill=(90, 90, 90), width=2)
+        b.rect(x, b.y0 + top, x + 14, b.y0 + top + bh, fill=col)
 
 
-def art_stars(draw, box):
-    """Twelve gold stars on a navy disc, crossed by a NO DEAL ribbon."""
-    x0, y0, x1, y1 = box
-    cx = x0 + (x1 - x0) / 2 - 30
-    cy = y0 + (y1 - y0) / 2 - 2
-    r = 34
-    draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=NAVY)
+def illu_stars(b):
+    import math
+    w, h = b.x1 - b.x0, b.y1 - b.y0
+    cx, cy = b.x0 + w / 2, b.y0 + h / 2 - 4
+    r = min(34, h // 2 - 12)
     for i in range(12):
-        ang = -math.pi / 2 + i * math.pi / 6
-        draw_star(draw, cx + (r - 10) * math.cos(ang),
-                  cy + (r - 10) * math.sin(ang), 5, GOLD)
-    rx0 = x0 + (x1 - x0) / 2 + 12
-    draw.rectangle([rx0, y0 + 10, x1 - 8, y1 - 8], fill=RED)
-    txt = font(SANS_B, 15)
-    draw.text((rx0 + 10, y0 + 14), "NO", font=txt, fill=(255, 255, 255))
-    draw.text((rx0 + 10, y0 + 32), "DEAL", font=txt, fill=(255, 255, 255))
-    small = font(SANS, 9)
-    draw.text((rx0 + 10, y0 + 52), "€1.58tn budget", font=small, fill=(255, 255, 255))
-    draw.text((rx0 + 10, y0 + 63), "€45bn loan", font=small, fill=(255, 255, 255))
+        a = math.radians(i * 30 - 90)
+        x = cx + r * math.cos(a)
+        y = cy + r * math.sin(a)
+        s = 5
+        b.poly([(x, y - s), (x + 2, y - 1), (x + s, y), (x + 2, y + 2),
+                (x + 3, y + s), (x, y + 3), (x - 3, y + s), (x - 2, y + 2),
+                (x - s, y), (x - 2, y - 1)], fill=(220, 180, 40))
+    b.line([(cx - 40, cy + 18), (cx + 40, cy - 18)], fill=(158, 27, 27), width=3)
 
 
-def art_storm(draw, box):
-    """Storm cloud, rain, lightning and a wind-blown parade balloon."""
-    x0, y0, x1, y1 = box
-    pad = 8
-    cx0, cy0 = x0 + pad + 52, y0 + pad + 26
-    cloud = (52, 62, 78)
-    for dx, dy, rx, ry in ((-34, 4, 30, 20), (-8, -8, 34, 24), (20, 2, 30, 20)):
-        draw.ellipse([cx0 + dx - rx, cy0 + dy - ry, cx0 + dx + rx, cy0 + dy + ry],
-                     fill=cloud)
-    draw.rectangle([cx0 - 62, cy0 + 8, cx0 + 58, cy0 + 22], fill=cloud)
-    rain = (96, 116, 140)
-    for i in range(9):
-        rx = x0 + pad + 6 + i * 13
-        ry = y0 + pad + 52
-        draw.line([rx, ry, rx - 5, ry + 12], fill=rain, width=2)
-    bolt = [(x0 + pad + 128, y0 + pad + 44), (x0 + pad + 118, y0 + pad + 62),
-            (x0 + pad + 128, y0 + pad + 62), (x0 + pad + 116, y0 + pad + 84)]
-    draw.line(bolt, fill=GOLD, width=4, joint="curve")
-    bx, by = x1 - pad - 58, y0 + pad + 30
-    draw.ellipse([bx - 30, by - 20, bx + 30, by + 20], fill=BRICK)
-    draw.ellipse([bx - 30, by - 20, bx + 30, by + 20], outline=(255, 255, 255), width=2)
-    draw.line([bx - 30, by, bx + 30, by], fill=(255, 255, 255), width=2)
-    draw.line([bx, by + 20, bx - 8, by + 34], fill=INK, width=2)
-    for i, wy in enumerate((y0 + pad + 18, y0 + pad + 30, y0 + pad + 42)):
-        draw.line([x1 - pad - 96, wy, x1 - pad - 70, wy], fill=MUTED, width=2)
+def illu_drones(b):
+    w, h = b.x1 - b.x0, b.y1 - b.y0
+    for (dx, dy, s) in [(30, 12, 10), (90, 26, 8), (140, 12, 9)]:
+        x, y = b.x0 + dx, b.y0 + dy
+        b.line([(x - s, y), (x + s, y)], fill=(40, 40, 44), width=3)
+        b.line([(x, y - s), (x, y + s)], fill=(40, 40, 44), width=3)
+        b.ell(x - 4, y - 4, x + 4, y + 4, fill=(40, 40, 44))
+    b.poly([(b.x0 + w - 46, b.y0 + h - 40), (b.x0 + w - 30, b.y0 + h - 46),
+            (b.x0 + w - 38, b.y0 + h - 26), (b.x0 + w - 22, b.y0 + h - 30),
+            (b.x0 + w - 34, b.y0 + h - 12)], fill=(230, 120, 30))
+    b.centre_text(b.y0 + h - 28, "155", F_SANS_B(15), fill=(25, 23, 19))
 
 
-ART = {"hemicycle": art_hemicycle, "stars": art_stars, "storm": art_storm}
+def illu_skyline(b):
+    w, h = b.x1 - b.x0, b.y1 - b.y0
+    base = b.y0 + h - 14
+    b.ell(b.x0 + w - 52, b.y0 + 10, b.x0 + w - 22, b.y0 + 40, fill=(220, 170, 60))
+    maxh = h - 18
+    heights = [int(x * maxh / 74) for x in (44, 66, 52, 74, 58)]
+    x = b.x0 + 16
+    tops = []
+    for ht in heights:
+        top = base - ht
+        tops.append(top)
+        b.rect(x, top, x + 26, base, fill=(90, 84, 74))
+        x += 32
+    b.line([(b.x0 + 30, tops[0] + 2), (b.x0 + 44, tops[0] - 8)],
+           fill=(120, 120, 120), width=3)
+    b.line([(b.x0 + 94, tops[2] + 2), (b.x0 + 108, tops[2] - 8)],
+           fill=(120, 120, 120), width=3)
+
+
+def illu_field(b):
+    w, h = b.x1 - b.x0, b.y1 - b.y0
+    b.rect(b.x0 + 8, b.y0 + 8, b.x1 - 8, b.y1 - 8, fill=(46, 130, 62))
+    for i in range(1, 6):
+        x = b.x0 + 8 + i * (w - 16) // 6
+        b.line([(x, b.y0 + 8), (x, b.y1 - 8)], fill=(255, 255, 255), width=2)
+    b.ell(b.x0 + w // 2 - 26, b.y0 + h // 2 - 12, b.x0 + w // 2 + 26,
+          b.y0 + h // 2 + 12, fill=(120, 72, 32))
+    b.line([(b.x0 + w // 2 - 12, b.y0 + h // 2),
+            (b.x0 + w // 2 + 12, b.y0 + h // 2)], fill=(255, 255, 255), width=2)
+
+
+def illu_radar(b):
+    w, h = b.x1 - b.x0, b.y1 - b.y0
+    cx, cy = b.x0 + w // 2, b.y0 + h - 24
+    for r in (8, 15, 22):
+        b.ell(cx - r, cy - r, cx + r, cy + r, outline=(40, 110, 90), width=2)
+    b.line([(cx, cy), (cx + 28, cy - 20)], fill=(158, 27, 27), width=3)
+    b.ell(b.x0 + w - 46, b.y0 + 12, b.x0 + w - 30, b.y0 + 28, fill=(40, 40, 44))
+    b.line([(b.x0 + w - 52, b.y0 + 20), (b.x0 + w - 24, b.y0 + 20)],
+           fill=(40, 40, 44), width=2)
+
+
+def illu_refinery(b):
+    w, h = b.x1 - b.x0, b.y1 - b.y0
+    base = b.y0 + h - 12
+    b.rect(b.x0 + 20, base - 26, b.x0 + 44, base, fill=(90, 90, 96))
+    b.rect(b.x0 + 56, base - 32, b.x0 + 88, base, fill=(110, 110, 116))
+    b.rect(b.x0 + 100, base - 22, b.x0 + 150, base, fill=(90, 90, 96))
+    b.poly([(b.x0 + 150, base), (b.x0 + 156, base - 34),
+            (b.x0 + 162, base)], fill=(70, 70, 76))
+    b.poly([(b.x0 + 60, base - 32), (b.x0 + 70, base - 44),
+            (b.x0 + 80, base - 32)], fill=(230, 120, 30))
+    b.poly([(b.x0 + 146, base - 34), (b.x0 + 156, base - 40),
+            (b.x0 + 166, base - 34)], fill=(230, 120, 30))
+
+
+def illu_cloud(b):
+    w, h = b.x1 - b.x0, b.y1 - b.y0
+    top = b.y0 + 8
+    mid = b.y0 + int(h * 0.55)
+    b.ell(b.x0 + 26, top + 6, b.x0 + 90, mid, fill=(120, 140, 170))
+    b.ell(b.x0 + 66, top, b.x0 + 140, mid + 4, fill=(140, 158, 186))
+    b.ell(b.x0 + 110, top + 10, b.x0 + 164, mid, fill=(120, 140, 170))
+    b.rect(b.x0 + 26, mid - 8, b.x0 + 164, mid + 2, fill=(120, 140, 170))
+    b.rect(b.x0 + w // 2 - 12, b.y0 + h - 26, b.x0 + w // 2 + 12,
+           b.y0 + h - 12, fill=(158, 27, 27))
+    b.ell(b.x0 + w // 2 - 7, b.y0 + h - 36, b.x0 + w // 2 + 7,
+          b.y0 + h - 24, fill=(158, 27, 27))
+
+
+def illu_pact(b):
+    w, h = b.x1 - b.x0, b.y1 - b.y0
+    cols = [(158, 27, 27), (30, 107, 52), (29, 78, 137)]
+    fnt = F_SANS_B(20)
+    for i, col in enumerate(cols):
+        cx = b.x0 + 44 + i * 52
+        b.ell(cx - 22, b.y0 + 12, cx + 22, b.y0 + 56, fill=col)
+        letter = ["T", "S", "P"][i]
+        tw = fnt.getlength(letter)
+        b.text(cx - tw / 2, b.y0 + 20, letter, fnt, fill=(255, 253, 246))
+
+
+ILLU = {"ballot": illu_ballot, "tanker": illu_tanker, "storm": illu_storm,
+        "chart": illu_chart, "candles": illu_candles, "stars": illu_stars,
+        "drones": illu_drones, "skyline": illu_skyline, "field": illu_field,
+        "radar": illu_radar, "refinery": illu_refinery, "cloud": illu_cloud,
+        "pact": illu_pact}
+
+
+def draw_illu(d, kind, x0, y0, x1, y1):
+    d.rectangle([x0, y0, x1, y1], fill=ILLU_BG[kind], outline=RULE)
+    ILLU[kind](Box(d, x0, y0, x1, y1))
+
+
+def tag_line(d, x, y, tag, src, fnt, max_w):
+    col = TAGC[tag]
+    total = fnt.getlength("● " + tag + "  — " + src)
+    assert total <= max_w, f"tag line too wide: {tag} — {src} ({total:.0f}>{max_w})"
+    d.text((x, y), "●", font=fnt, fill=col)
+    d.text((x + 13, y), tag, font=fnt, fill=col)
+    tw = fnt.getlength("● " + tag + "  ")
+    d.text((x + tw, y), "— " + src, font=fnt, fill=MUTED)
+
+
+def wrap_first(text, fnt, first_w, rest_w):
+    """Wrap with a narrower first line (room for a bold time prefix)."""
+    lines, cur, width = [], "", first_w
+    for word in text.split(" "):
+        trial = word if not cur else cur + " " + word
+        if fnt.getlength(trial) <= width:
+            cur = trial
+        else:
+            lines.append(cur)
+            cur, width = word, rest_w
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def draw_block(d, x, y, lines, fnt, leading, fill=INK):
+    for i, ln in enumerate(lines):
+        d.text((x, y + i * leading), ln, font=fnt, fill=fill)
+    return y + len(lines) * leading
+
+
+def draw_lead(d, s, x, y):
+    d.rectangle([x, y, x + 320, y + 276], fill=CARD, outline=RULE)
+    draw_illu(d, s["kind"], x + 8, y + 8, x + 312, y + 136)
+    hl = fit_text(s["h"], F_SERIF_B(19), 296, 2, "lead " + s["id"],
+                  sentence=False)
+    hl_bottom = draw_block(d, x + 12, y + 140, hl, F_SERIF_B(19), 23)
+    assert y + 190 - hl_bottom >= 4, "lead headline too close to body"
+    body = fit_text(s["b"], F_SANS(12.5), 296, 4, "lead body " + s["id"])
+    body_bottom = draw_block(d, x + 12, y + 190, body, F_SANS(12.5), 16)
+    assert y + 258 - body_bottom >= 4, "lead body too close to tag line"
+    tag_line(d, x + 12, y + 258, s["tag"], s["src"], F_SANS_B(10.5), 296)
+
+
+def draw_card(d, s, x, y):
+    d.rectangle([x, y, x + 188, y + 168], fill=CARD, outline=RULE)
+    draw_illu(d, s["kind"], x + 6, y + 6, x + 182, y + 64)
+    hl = fit_text(s["h"], F_SANS_B(12.5), 172, 2, "card " + s["id"],
+                  sentence=False)
+    hl_bottom = draw_block(d, x + 8, y + 68, hl, F_SANS_B(12.5), 15)
+    assert y + 102 - hl_bottom >= 4, "card headline too close to body"
+    body = fit_text(s["b"], F_SANS(11), 172, 3, "card body " + s["id"])
+    body_bottom = draw_block(d, x + 8, y + 102, body, F_SANS(11), 13.5)
+    assert y + 148 - body_bottom >= 4, "card body too close to tag line"
+    tag_line(d, x + 8, y + 148, s["tag"], s["src"], F_SANS_B(9.5), 172)
+
+
+def draw_also(d, a, x, y):
+    fnt = F_SANS(10.5)
+    lines = wrap(a["h"] + " · " + a["tag"], fnt, 188)
+    assert len(lines) <= 2, f"also too long: {a['h']}"
+    assert "..." not in a["h"]
+    for i, ln in enumerate(lines):
+        yy = y + i * 12.5
+        if ln == a["tag"]:
+            d.text((x, yy), ln, font=F_SANS_B(10.5), fill=TAGC[a["tag"]])
+        elif ln.endswith(" · " + a["tag"]):
+            head, _, _ = ln.rpartition(" · ")
+            d.text((x, yy), head + " · ", font=fnt, fill=INK)
+            d.text((x + fnt.getlength(head + " · "), yy), a["tag"],
+                   font=F_SANS_B(10.5), fill=TAGC[a["tag"]])
+        else:
+            d.text((x, yy), ln, font=fnt, fill=INK)
+
+
+def render(data):
+    img = Image.new("RGB", (W, H), BG)
+    d = ImageDraw.Draw(img)
+    # Masthead
+    title = "THE WORLD IN ONE DAY"
+    tf = F_SERIF_B(44)
+    d.text(((W - tf.getlength(title)) / 2, 16), title, font=tf, fill=INK)
+    sub = "FRIDAY 27 NOVEMBER 2026  ·  FULL-DAY EDITION  ·  CUT-OFF 23:59 UTC"
+    sf = F_SANS(15)
+    d.text(((W - sf.getlength(sub)) / 2, 66), sub, font=sf, fill=MUTED)
+    d.line([(MARGIN, 90), (W - MARGIN, 90)], fill=ACCENT, width=3)
+    d.line([(MARGIN, 94), (W - MARGIN, 94)], fill=RULE, width=1)
+    # Numbers strip
+    nf = F_SANS_B(12.5)
+    nums = "  ·  ".join(data["numbers"])
+    assert nf.getlength(nums) <= CW, "numbers strip too wide"
+    d.text(((W - nf.getlength(nums)) / 2, 100), nums, font=nf, fill=INK)
+    d.line([(MARGIN, 120), (W - MARGIN, 120)], fill=RULE, width=1)
+    # The day in UTC
+    d.text((MARGIN, 126), "THE DAY IN UTC", font=F_SANS_B(11), fill=ACCENT)
+    d.rectangle([MARGIN, 124, W - MARGIN, 200], outline=RULE)
+    uf, ub = F_SANS(10.5), F_SANS_B(10.5)
+    for i, ev in enumerate(data["utc"]):
+        col, row = i % 4, i // 4
+        cx = MARGIN + 8 + col * 244
+        cy = 144 + row * 28
+        tw = ub.getlength(ev["t"] + "  ")
+        lines = wrap_first(ev["x"], uf, 236 - tw, 236)
+        assert len(lines) <= 2, f"utc item too long: {ev}"
+        d.text((cx, cy), ev["t"], font=ub, fill=ACCENT)
+        draw_block(d, cx + tw, cy, lines[:1], uf, 12.5)
+        if len(lines) > 1:
+            d.text((cx, cy + 12.5), lines[1], font=uf, fill=INK)
+    # Leads
+    for i, s in enumerate(data["leads"]):
+        draw_lead(d, s, MARGIN + i * 332, 206)
+    # Small cards
+    for i, s in enumerate(data["cards"]):
+        col, row = i % 5, i // 5
+        draw_card(d, s, MARGIN + col * 199, 490 + row * 176)
+    # Also on
+    d.text((MARGIN, 842), "ALSO ON", font=F_SANS_B(13), fill=ACCENT)
+    d.line([(MARGIN + 78, 850), (W - MARGIN, 850)], fill=RULE, width=1)
+    for i, a in enumerate(data["also"]):
+        col, row = i % 5, i // 5
+        draw_also(d, a, MARGIN + col * 199, 862 + row * 25)
+    # Footer
+    meta = data["meta"]
+    dc = (f"DATE CHECK — {meta['date']} · Cut-off {meta['cutoff']} · "
+          f"38 stories: 33 CONFIRMED · 2 OFFICIAL · 3 REPORTED · 0 FORECAST")
+    df = F_SANS_B(10.5)
+    d.text(((W - df.getlength(dc)) / 2, 994), dc, font=df, fill=INK)
+    srcs = ("Sources: Reuters, AP, CNN, Ukrinform, Xinhua, UN OCHA, "
+            "US State Dept, CENTCOM, Electoral Commission, Basarnas — "
+            "full list in stories.json")
+    sf2 = F_SANS(9)
+    d.text(((W - sf2.getlength(srcs)) / 2, 1008), srcs, font=sf2, fill=MUTED)
+    return img
 
 
 def main():
-    with open(os.path.join(HERE, "stories.json"), encoding="utf-8") as fh:
-        data = json.load(fh)
-    leads = data["leads"]
-    small = data["small"]
-    also = data["also"]
-    numbers = data["numbers"]
-
-    tags = {}
-    regions = {}
-    for story in leads + small + also:
-        tags[story["tag"]] = tags.get(story["tag"], 0) + 1
-        regions[story["region"]] = regions.get(story["region"], 0) + 1
-
-    img = Image.new("RGB", (W, H), CREAM)
-    draw = ImageDraw.Draw(img)
-    mx = 26
-    cw = W - 2 * mx
-
-    # ---- Masthead ----
-    y = 14
-    title = font(SERIF_B, 54)
-    draw_center(draw, W / 2, y, "THE WORLD IN ONE DAY", title)
-    y += 68
-    dl = font(SANS_B, 13)
-    left = data["date"].upper()
-    draw.text((mx, y), left, font=dl, fill=INK)
-    mid = data["edition"] + "  ·  NEWS TO 02:00 UTC"
-    draw_center(draw, W / 2, y, mid, dl, RED)
-    right = "%d STORIES" % data["story_count"]
-    rw = draw.textlength(right, font=dl)
-    draw.text((W - mx - rw, y), right, font=dl, fill=INK)
-    y += 22
-    draw.line([mx, y, W - mx, y], fill=INK, width=3)
-    y += 3
-    draw.line([mx, y, W - mx, y], fill=INK, width=1)
-    y += 8
-
-    # ---- Date-check strip ----
-    chk = font(SANS_B, 11)
-    tag_bits = "  ·  ".join("%s %d" % (t, n) for t, n in
-                            [("CONFIRMED", tags.get("CONFIRMED", 0)),
-                             ("OFFICIAL", tags.get("OFFICIAL", 0)),
-                             ("REPORTED", tags.get("REPORTED", 0))])
-    region_bits = "  ·  ".join("%s %d" % (r.upper(), n) for r, n in
-                               sorted(regions.items(), key=lambda kv: -kv[1]))
-    line1 = "DATE CHECK: FRIDAY 27 NOVEMBER 2026  —  EVERY STORY DATED TO THE 27 NOV NEWS CYCLE"
-    draw.text((mx, y), line1, font=chk, fill=INK)
-    y += 16
-    line2 = "VERIFIED: " + tag_bits + "     WHERE IT HAPPENED: " + region_bits
-    draw.text((mx, y), line2, font=font(SANS, 10), fill=MUTED)
-    y += 20
-    draw.line([mx, y, W - mx, y], fill=HAIR, width=1)
-    y += 7
-
-    # ---- UTC timeline: 8 cells in one row ----
-    draw.text((mx, y), "THE DAY IN UTC", font=font(SANS_B, 11), fill=RED)
-    y += 17
-    cell_w = cw / 8
-    time_f = font(SANS_B, 10)
-    txt_f = font(SANS, 9)
-    top = y
-    for i, ev in enumerate(data["utc"]):
-        cx = mx + i * cell_w
-        draw.text((cx + 2, y), ev["time"], font=time_f, fill=RED)
-        lines = wrap(draw, ev["text"], txt_f, cell_w - 8)
-        ly = y + 14
-        for ln in lines[:2]:
-            draw.text((cx + 2, ly), ln, font=txt_f, fill=INK)
-            ly += 11
-        if i:
-            draw.line([cx, top - 2, cx, top + 40], fill=HAIR, width=1)
-    y = top + 40
-    draw.line([mx, y, W - mx, y], fill=HAIR, width=1)
-    y += 7
-
-    # ---- Numbers strip ----
-    draw.text((mx, y), "THE DAY IN NUMBERS", font=font(SANS_B, 11), fill=RED)
-    note = data["numbers_note"]
-    nw = draw.textlength(note, font=font(SANS, 9))
-    draw.text((W - mx - nw, y + 1), note, font=font(SANS, 9), fill=MUTED)
-    y += 18
-    ncell = cw / 6
-    for i, num in enumerate(numbers):
-        cx = mx + i * ncell
-        draw.text((cx + 2, y), num["label"], font=font(SANS_B, 9), fill=MUTED)
-        vfont = font(SANS_B, 16)
-        draw.text((cx + 2, y + 12), num["value"], font=vfont, fill=INK)
-        vw = draw.textlength(num["value"], font=vfont)
-        draw.text((cx + 6 + vw, y + 16), num["delta"],
-                  font=font(SANS, 9), fill=GREEN if num["delta"].startswith("+")
-                  else RED if num["delta"].startswith("-") else MUTED)
-        if i:
-            draw.line([cx, y - 2, cx, y + 32], fill=HAIR, width=1)
-    y += 36
-    draw.line([mx, y, W - mx, y], fill=INK, width=2)
-    y += 8
-
-    # ---- Lead cards (3) ----
-    gap = 8
-    lw = (cw - 2 * gap) / 3
-    lead_h = 252
-    lead_top = y
-    for i, lead in enumerate(leads):
-        x0 = mx + i * (lw + gap)
-        x1 = x0 + lw
-        draw.rectangle([x0, y, x1, y + lead_h], outline=INK, width=1)
-        ix = x0 + 10
-        iw = lw - 20
-        cy = y + 8
-        draw.text((ix, cy), lead["kicker"], font=font(SANS_B, 10), fill=RED)
-        cy += 15
-        hfnt, hlines = fit_headline(draw, lead["headline"], [19, 18, 17], iw)
-        for ln in hlines:
-            draw.text((ix, cy), ln, font=hfnt, fill=INK)
-            cy += 23
-        art_y0 = cy + 2
-        art_y1 = art_y0 + 88
-        draw.rectangle([ix, art_y0, ix + iw, art_y1], outline=HAIR, width=1)
-        ART[lead["art"]](draw, (ix, art_y0, ix + iw, art_y1))
-        by = art_y1 + 8
-        blines = fit_body(draw, lead["body"], font(SANS, 12), iw, 4)
-        for ln in blines:
-            draw.text((ix, by), ln, font=font(SANS, 12), fill=INK)
-            by += 14
-        foot = "%s  ·  %s" % (lead["source"].upper(), lead["tag"])
-        draw.text((ix, y + lead_h - 18), foot, font=font(SANS_B, 9),
-                  fill=tag_color(lead["tag"]))
-    y = lead_top + lead_h + 8
-
-    # ---- Small cards (5 x 2) ----
-    sgap = 8
-    sw = (cw - 4 * sgap) / 5
-    sh = 122
-    small_top = y
-    for idx, story in enumerate(small):
-        r, c = divmod(idx, 5)
-        x0 = mx + c * (sw + sgap)
-        y0 = small_top + r * (sh + sgap)
-        draw.rectangle([x0, y0, x0 + sw, y0 + sh], outline=INK, width=1)
-        ix = x0 + 8
-        iw = sw - 16
-        cy = y0 + 7
-        hfnt, hlines = fit_headline(draw, story["headline"], [12, 11], iw)
-        lh = 14 if hfnt.size == 12 else 13
-        for ln in hlines:
-            draw.text((ix, cy), ln, font=hfnt, fill=INK)
-            cy += lh
-        cy += 2
-        blines = fit_body(draw, story["body"], font(SANS, 10), iw, 3)
-        for ln in blines:
-            draw.text((ix, cy), ln, font=font(SANS, 10), fill=INK)
-            cy += 12
-        foot = "%s · %s" % (story["source"].upper(), story["tag"])
-        draw.text((ix, y0 + sh - 15), foot, font=font(SANS_B, 8),
-                  fill=tag_color(story["tag"]))
-    y = small_top + 2 * sh + sgap + 8
-
-    # ---- Also on ----
-    draw.text((mx, y), "ALSO ON — 25 MORE STORIES", font=font(SANS_B, 11), fill=RED)
-    y += 17
-    col_w = (cw - 24) / 2
-    af = font(SANS, 10)
-    rows = (len(also) + 1) // 2
-    for idx, story in enumerate(also):
-        col, row = divmod(idx, rows)
-        ax = mx + col * (col_w + 24)
-        ay = y + row * 12
-        dot = "● " if story["tag"] == "CONFIRMED" else "◆ " if story["tag"] == "OFFICIAL" else "○ "
-        text = dot + story["headline"]
-        while draw.textlength(text, font=af) > col_w and " " in text:
-            text = text.rsplit(" ", 1)[0]
-        draw.text((ax, ay), text, font=af, fill=INK)
-    y += rows * 12 + 8
-    draw.line([mx, y, W - mx, y], fill=INK, width=1)
-    y += 6
-    foot = ("Tags: CONFIRMED two or more sources · OFFICIAL an official statement · "
-            "REPORTED one source, developing.  Prep edition — final re-checks every figure.")
-    draw.text((mx, y), foot, font=font(SANS, 9), fill=MUTED)
-    y += 13
-    draw.text((mx, y), "Rendered by main.py — deterministic, no network.",
-              font=font(SANS, 9), fill=MUTED)
-
-    if y > H - 8:
-        raise SystemExit("layout overflow: content ends at y=%d" % y)
-
-    out = sys.argv[1] if len(sys.argv) > 1 else None
-    if not out:
-        od = os.environ.get("MAKEFUN_OUTPUT_DIR")
-        out = os.path.join(od, "entry.png") if od else os.path.join(HERE, "entry.png")
+    out = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "entry.png"
+    data = json.loads((HERE / "stories.json").read_text(encoding="utf-8"))
+    n = len(data["leads"]) + len(data["cards"]) + len(data["also"])
+    assert n == 38 == data["meta"]["stories"], f"story count {n}"
+    assert len(data["utc"]) == 8 and len(data["numbers"]) == 6
+    counts = {"CONFIRMED": 0, "OFFICIAL": 0, "REPORTED": 0}
+    for s in data["leads"] + data["cards"] + data["also"]:
+        assert s["tag"] in counts, f"bad tag {s['tag']}"
+        counts[s["tag"]] += 1
+    assert counts == data["meta"]["tags"], f"tag counts {counts}"
+    img = render(data)
     img.save(out, format="PNG")
-    print("wrote %s (%d bytes)" % (out, os.path.getsize(out)))
+    print(f"wrote {out} {out.stat().st_size} bytes")
 
 
 if __name__ == "__main__":
